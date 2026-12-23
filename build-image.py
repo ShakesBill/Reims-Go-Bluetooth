@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build a separate OpenCore image for a CSR8510 A10 on Windows / Sequoia."""
+"""Build a separate OpenCore image for USB Bluetooth passthrough on Windows (Darwin 24.x extensions)."""
 import argparse
 import hashlib
 import json

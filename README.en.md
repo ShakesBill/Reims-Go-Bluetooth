@@ -4,15 +4,13 @@ Pass a USB Bluetooth adapter through to macOS in Reims-Go and pair a **Magic Tra
 
 [Download ZIP](https://github.com/ShakesBill/Reims-Go-Bluetooth/archive/refs/heads/main.zip) · [中文](README.md) · [Report an issue](https://github.com/ShakesBill/Reims-Go-Bluetooth/issues)
 
-Use `check-device.py` to check the adapter and driver, then `build-image.py` to create a separate OpenCore boot image with Bluetooth support.
-
 ```mermaid
 flowchart LR
-    A["Magic Trackpad 2"] <-->|Bluetooth| B["CSR8510 A10"]
-    B <-->|USB| C["Reims-Go · macOS Sequoia"]
+    A["Magic Trackpad 2"] <-->|Bluetooth| B["USB Bluetooth adapter"]
+    B <-->|USB| C["Reims-Go · macOS"]
 ```
 
-## What worked?
+## My test setup
 
 | Device | Tested setup |
 | --- | --- |
@@ -20,35 +18,36 @@ flowchart LR
 | Trackpad | Apple Magic Trackpad 2 |
 | System | Windows 11 23H2 + macOS Sequoia 15 (Intel) |
 
-One adapter was tested successfully. Check **Device Manager → adapter properties → Details → Hardware IDs** for `USB\VID_0A12&PID_0001&REV_8891`. Revisions can vary even under the same name. Other models have yet to be tested.
+I paired a Magic Trackpad 2 successfully in this setup. Other macOS versions and adapter models are untested. **Try your existing USB Bluetooth adapter first.**
 
 ## Before you start
 
-Set up a Sequoia VM in [Reims-Go](https://github.com/Nwflower/Reims-Go). Extract the ZIP linked above. The repository root is the folder containing both Python scripts.
+Set up a macOS VM in [Reims-Go](https://github.com/Nwflower/Reims-Go). Extract the ZIP linked above. The repository root is the folder containing both Python scripts.
 
 ## 1. Check the adapter
 
-Shut down the VM. If you have multiple identical Bluetooth adapters, plug in just one. On Windows, run [Zadig](https://zadig.akeo.ie/) as administrator and choose **Options → List All Devices**. Select the adapter with USB ID **0A12 0001** and install WinUSB. Skip installation if WinUSB already appears on the left. Selecting a mouse or keyboard by mistake can disable it.
+This step lets the VM take control of your USB Bluetooth adapter. Shut down the VM and leave only one adapter of the same model connected.
 
-Use [Python](https://www.python.org/downloads/windows/) 3.11 or 3.12. Open PowerShell in the repository root, adjust the first four lines and use the same window for all steps.
+1. Unplug and reconnect the adapter to identify it in Windows Device Manager. Open Properties → Details → Hardware IDs.
+2. Take the four digits after each of VID and PID. For example, `USB\VID_0A12&PID_0001&REV_8891` gives `0A12:0001`.
+3. Run [Zadig](https://zadig.akeo.ie/) as administrator, choose **Options → List All Devices** and match your external adapter by USB ID. Record its current driver and install WinUSB if needed. Choosing another device can disable your keyboard, mouse or built-in Bluetooth.
+
+Install [Python](https://www.python.org/downloads/windows/) 3.11 or 3.12. Open PowerShell in the extracted folder. Set your paths on the first four lines and your USB ID on the fifth. Use the same window throughout.
 
 ```powershell
 $root = 'D:\Data\reims-go'
 $vm = Join-Path $root 'data\reims-ctl\vms\macos-sequoia'
 $bin = Join-Path $root 'runtimes\c3f4008\qemu\bin'
 $zip = 'D:\Downloads'
-python check-device.py --qemu "$bin\qemu-system-x86_64.exe"
+$usbId = '0A12:0001'
+python check-device.py --usb-id $usbId --qemu "$bin\qemu-system-x86_64.exe"
 ```
 
-Continue when the check prints the USB argument for step 3.
+The script checks WinUSB and QEMU and prints a line starting with `-device usb-host`. Save that line for step 3. Pairing still needs to be verified in macOS.
 
-First line from the tested adapter:
+## 2. Add Bluetooth support to the boot image
 
-```text
-USB\VID_0A12&PID_0001&REV_8891  Driver: WinUSB
-```
-
-## 2. Build a boot image
+The new image loads Bluetooth support at startup. The script currently enables the two extensions on macOS 15 (Darwin 24.x) only. On other versions, check driver compatibility before replacing your boot image.
 
 Download the three RELEASE ZIPs to `$zip`. Keep their original names and leave them zipped.
 
@@ -77,17 +76,15 @@ if (Test-Path $backup) { throw 'Backup exists' }
 [IO.File]::Replace("$vm\opencore-csr.qcow2", "$vm\opencore.qcow2", $backup)
 ```
 
-In VM Settings → Advanced → Extra QEMU arguments, append the following once, leaving a space after any existing arguments. Save and start the VM.
-
-```text
--device usb-host,id=csrbt,bus=xhci.0,vendorid=0x0a12,productid=0x0001
-```
+In Reims-Go → VM Settings → Advanced → Extra QEMU arguments, append **the full line generated for your adapter in step 1** after a space. Skip this if already present. Save and start the VM.
 
 ## 4. Pair the trackpad
 
 Disconnect the trackpad from Windows. In macOS, open System Settings → Bluetooth and turn it on. Switch the trackpad off for five seconds, then back on. Choose it under Nearby Devices and click Connect.
 
 ## Troubleshooting
+
+- **Untested adapter** — The script can generate arguments for standard USB Bluetooth controllers. Compatibility depends on the chipset and firmware.
 
 - **Device check failed** — Check the hardware ID, WinUSB and adapter count. QEMU needs `usb-host` and the VM log should show `qemu-xhci,id=xhci`.
 - **Bluetooth turns itself off** — Check the active boot image. Rebuilding OpenCore in the app can replace the patched copy.
@@ -99,7 +96,7 @@ Disconnect the trackpad from Windows. In macOS, open System Settings → Bluetoo
 In macOS Terminal, check the USB device, loaded drivers, NVRAM and controller address.
 
 ```sh
-ioreg -p IOUSB | grep -i CSR
+ioreg -p IOUSB
 kmutil showloaded | grep -i -e Lilu -e BlueToolFixup
 nvram -p | grep -i bluetooth
 system_profiler SPBluetoothDataType

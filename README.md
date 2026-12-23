@@ -4,17 +4,13 @@
 
 [下载工具 ZIP](https://github.com/ShakesBill/Reims-Go-Bluetooth/archive/refs/heads/main.zip) · [English](README.en.md) · [反馈问题](https://github.com/ShakesBill/Reims-Go-Bluetooth/issues)
 
-先用 `check-device.py` 检查适配器和驱动，再用 `build-image.py` 生成带蓝牙支持的 OpenCore 启动盘副本。
-
 ```mermaid
 flowchart LR
-    A["Magic Trackpad 2"] <-->|Bluetooth| B["CSR8510 A10"]
-    B <-->|USB| C["Reims-Go · macOS Sequoia"]
+    A["Magic Trackpad 2"] <-->|Bluetooth| B["USB 蓝牙适配器"]
+    B <-->|USB| C["Reims-Go · macOS"]
 ```
 
-## 哪些设备试过？
-
-下面这套组合已成功配对。
+## 我的实测环境
 
 | 设备 | 实测型号或版本 |
 | --- | --- |
@@ -22,43 +18,36 @@ flowchart LR
 | 触控板 | Apple Magic Trackpad 2 |
 | 系统 | Windows 11 23H2 + macOS Sequoia 15（Intel） |
 
-**同名适配器也可能有不同版本。** 在 Windows 设备管理器里，右键蓝牙适配器 → 属性 → 详细信息 → 硬件 ID。找这一行：
-
-```text
-USB\VID_0A12&PID_0001&REV_8891
-```
-
-只实测了手上有的适配器。其他型号待验证。
+我只在上面这套环境里测试过，Magic Trackpad 2 已成功配对。其他 macOS 版本和适配器型号还没测试。**可以先试手头的 USB 蓝牙适配器，无需特意买同款。**
 
 ## 下载与准备
 
-先安装 [Reims-Go](https://github.com/Nwflower/Reims-Go) 并创建好 Sequoia 虚拟机。下载本页顶部的 ZIP，解压到本地。下文的项目根目录就是能看到两个 Python 脚本的文件夹。
+先安装 [Reims-Go](https://github.com/Nwflower/Reims-Go) 并创建好 macOS 虚拟机。下载本页顶部的 ZIP，解压到本地。下文的项目根目录就是能看到两个 Python 脚本的文件夹。
 
 ## 第一步　检查蓝牙适配器
 
-虚拟机关机。如果有多只相同的蓝牙适配器，只插一个。
+这一步是让虚拟机能接管你的 USB 蓝牙适配器。先关掉虚拟机，同款适配器只插一只。
 
-在windows上以管理员模式打开 [Zadig](https://zadig.akeo.ie/)，点 **Options → List All Devices**。选中 USB ID 为 **0A12 0001** 的适配器，安装 WinUSB。左侧已经显示 WinUSB 就跳过。别选到鼠标或键盘，换错驱动会影响使用。
+1. 在 Windows 设备管理器里拔插适配器，确认哪一项是它。右键该设备 → 属性 → 详细信息 → 硬件 ID。
+2. 记下 `VID_` 和 `PID_` 后的四位字符。例如 `USB\VID_0A12&PID_0001&REV_8891` 对应 `0A12:0001`。
+3. 以管理员身份打开 [Zadig](https://zadig.akeo.ie/)，点 **Options → List All Devices**。按自己的 USB ID 选中外置适配器，记下原驱动，再安装 WinUSB。已有 WinUSB 就跳过。选错设备会影响键盘、鼠标或内置蓝牙。
 
-安装 [Python](https://www.python.org/downloads/windows/) 3.11 或 3.12，在项目根目录打开 PowerShell。把前四行改成自己的数据目录、虚拟机名、运行时目录和下载目录。后面的命令都在同一个窗口运行。
+安装 [Python](https://www.python.org/downloads/windows/) 3.11 或 3.12，在解压后的目录打开 PowerShell。把前四行改成自己的路径，把第五行改成自己的 USB ID。后面的命令都在同一个窗口运行。
 
 ```powershell
 $root = 'D:\Data\reims-go'
 $vm = Join-Path $root 'data\reims-ctl\vms\macos-sequoia'
 $bin = Join-Path $root 'runtimes\c3f4008\qemu\bin'
 $zip = 'D:\Downloads'
-python check-device.py --qemu "$bin\qemu-system-x86_64.exe"
+$usbId = '0A12:0001'
+python check-device.py --usb-id $usbId --qemu "$bin\qemu-system-x86_64.exe"
 ```
 
-看到 `-device usb-host` 开头的参数后，先记下来，第三步会用到。如果脚本报错，先看文末的排查说明。
+脚本会检查 WinUSB 和 QEMU，再生成一行以 `-device usb-host` 开头的参数。留好这行，第三步要用。检测通过后，还要在 macOS 里确认能否配对。
 
-实测通过时，第一行显示：
+## 第二步　给 macOS 启动盘加入蓝牙支持
 
-```text
-USB\VID_0A12&PID_0001&REV_8891  Driver: WinUSB
-```
-
-## 第二步　生成启动盘副本
+这一步会生成一份新的启动盘，让 macOS 启动时加载蓝牙支持组件。当前脚本只为 macOS 15（Darwin 24.x）启用这两个扩展。其他版本的用户请先核对驱动支持，暂时跳过启动盘替换。
 
 下载下面三个版本的 **RELEASE.zip**，放到上面的 `$zip` 目录，保留原文件名，不用解压。
 
@@ -87,13 +76,7 @@ if (Test-Path $backup) { throw 'Backup exists' }
 [IO.File]::Replace("$vm\opencore-csr.qcow2", "$vm\opencore.qcow2", $backup)
 ```
 
-打开 Reims-Go → 虚拟机设置 → 高级 → 额外 QEMU 参数。保留原有内容，在末尾加一个空格，再粘贴下面这一行。已有相同参数就跳过。
-
-```text
--device usb-host,id=csrbt,bus=xhci.0,vendorid=0x0a12,productid=0x0001
-```
-
-保存设置，启动虚拟机。
+打开 Reims-Go → 虚拟机设置 → 高级 → 额外 QEMU 参数。在原有内容末尾加一个空格，粘贴**第一步为你的适配器生成的整行参数**。已有相同参数就跳过。保存后启动虚拟机。
 
 ## 第四步　配对触控板
 
@@ -103,6 +86,8 @@ if (Test-Path $backup) { throw 'Backup exists' }
 
 ## 遇到问题？
 
+- **提示适配器未测试**　脚本可为标准 USB 蓝牙控制器生成参数，实际兼容性还取决于芯片和固件。
+
 - **检测没通过**　检查硬件 ID、WinUSB 和适配器数量。运行时需要支持 `usb-host`，虚拟机的 `logs/qemu.log` 里应有 `qemu-xhci,id=xhci`。
 - **蓝牙开关自动关闭**　确认启动盘已替换。若在客户端重建过 OpenCore，需要重新制作副本。
 - **能搜到其他设备，搜不到触控板**　检查 Windows 是否自动连回了触控板，再试一次第四步。
@@ -110,10 +95,10 @@ if (Test-Path $backup) { throw 'Backup exists' }
 <details>
 <summary>查看驱动、版本和排查命令</summary>
 
-在 macOS 终端运行以下命令，依次检查 CSR 设备、两个驱动、蓝牙启动设置和控制器状态。
+在 macOS 终端运行以下命令，依次检查 USB 蓝牙适配器、两个驱动、蓝牙启动设置和控制器状态。
 
 ```sh
-ioreg -p IOUSB | grep -i CSR
+ioreg -p IOUSB
 kmutil showloaded | grep -i -e Lilu -e BlueToolFixup
 nvram -p | grep -i bluetooth
 system_profiler SPBluetoothDataType
