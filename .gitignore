@@ -1,0 +1,9 @@
+*.qcow2
+*.raw
+*.img
+*.zip
+*.fd
+*.exe
+*.kext/
+__pycache__/
+.venv/
